@@ -280,8 +280,139 @@
       $("lines").innerHTML = '<div class="empty">已切换日志文件；点击“凭游标续读”从最早保留文件读取。</div>';
       $("read-meta").innerHTML = "";
       $("read-warning").hidden = true;
+      refreshSealStatus();
     }
   }
+
+  // ---------- sealing / evidence preservation ----------
+
+  function sealDownloadUrl() {
+    const url = new URL("/api/seal/download", window.location.origin);
+    url.searchParams.set("file", fileValue());
+    return url.toString();
+  }
+
+  function formatBytes(value) {
+    const bytes = Number(value) || 0;
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MiB`;
+  }
+
+  function renderSealStatus(data) {
+    const box = $("seal-status");
+    const message = $("seal-message");
+    if (!data) {
+      box.innerHTML = "";
+      return;
+    }
+
+    const parts = [];
+    if (data.in_progress) {
+      parts.push(badge("封存处理中：同一日志的新封存请求会被拒绝", "warn"));
+    }
+    if (data.last_error) {
+      const err = data.last_error;
+      message.className = "action-message error";
+      message.textContent = `封存失败（${err.code || "ERROR"}）：${err.message || err}`;
+      parts.push(badge(`上次失败：${err.code || "错误"}`, "bad"));
+    } else {
+      message.className = "action-message";
+      message.textContent = "";
+    }
+
+    const latest = data.latest;
+    if (!latest) {
+      box.innerHTML =
+        parts.join("") +
+        `<div class="empty-seal">还没有成功封存的片段。提交标记后，这里只保留最近一次成功封存；失败时旧片段仍可下载。</div>`;
+      return;
+    }
+
+    const scope = (latest.scope || [])
+      .map((item) => `${item.generation_id}（${item.line_count} 行）`)
+      .join("、");
+    const entries = Array.isArray(latest.entries) ? latest.entries : [];
+    const rows = entries
+      .slice(0, 200)
+      .map(
+        (entry) => `
+          <div class="seal-line">
+            <span class="line-gen">${escapeHtml(entry.generation_id)}</span>
+            <span class="line-no">${escapeHtml(entry.line_number)}</span>
+            <span class="line-text">${escapeHtml(entry.text)}</span>
+          </div>`
+      )
+      .join("");
+    const more =
+      entries.length > 200
+        ? `<div class="empty-seal">仅预览前 200 行，完整片段请下载查看（共 ${entries.length} 行）。</div>`
+        : "";
+
+    box.innerHTML = `
+      <div class="seal-meta badges">
+        ${parts.join("")}
+        ${badge(`封存编号：${escapeHtml(latest.seal_id)}`, "info")}
+        ${badge(`标记：${escapeHtml(latest.marker)}`, "info")}
+        ${badge(`匹配 ${escapeHtml(latest.count)} 行`, "ok")}
+        ${badge(`片段大小：${formatBytes(latest.size_bytes)} / 4 MiB`, latest.size_bytes > window.__SEAL_MAX_BYTES__ ? "bad" : "")}
+        ${badge(`时间：${escapeHtml(latest.created_at)}`, "")}
+        ${badge(`受理范围：${escapeHtml(scope || "—")}`, "")}
+      </div>
+      <div class="seal-lines">${rows || '<div class="empty-seal">片段为空。</div>'}</div>
+      ${more}
+      <div class="seal-actions">
+        <a class="btn primary" href="${sealDownloadUrl()}" download>下载最近一次成功封存片段</a>
+      </div>`;
+  }
+
+  async function refreshSealStatus() {
+    try {
+      const data = await api("/api/seal/status");
+      renderSealStatus(data);
+      return data;
+    } catch (error) {
+      showToast(error.message, "error");
+      return null;
+    }
+  }
+
+  async function submitSeal(event) {
+    event.preventDefault();
+    const marker = $("seal-marker").value.trim();
+    if (!marker) {
+      showToast("请先填写故障请求标记。", "error");
+      $("seal-marker").focus();
+      return;
+    }
+    const button = $("seal-btn");
+    button.disabled = true;
+    try {
+      const data = await api("/api/seal", {
+        method: "POST",
+        body: { file: fileValue(), marker },
+      });
+      renderSealStatus(data);
+      showToast(`封存完成：匹配 ${data.count} 行，片段 ${formatBytes(data.size_bytes)}，开始下载。`, "success");
+      // Hand the full fragment to the operator immediately.
+      const anchor = document.createElement("a");
+      anchor.href = sealDownloadUrl();
+      anchor.download = "";
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+    } catch (error) {
+      showToast(error.message, "error");
+      await refreshSealStatus();
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  $("seal-form").addEventListener("submit", submitSeal);
+  $("seal-refresh-btn").addEventListener("click", refreshSealStatus);
+  if (window.__INITIAL_SEAL__) renderSealStatus(window.__INITIAL_SEAL__);
+  refreshSealStatus();
 
   $("append-form").addEventListener("submit", submitAppend);
   $("append-old-btn").addEventListener("click", () => {

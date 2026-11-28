@@ -120,6 +120,29 @@
         </div>
       </section>
 
+      <section class="card span-12 seal-card">
+        <div class="reader-heading">
+          <div>
+            <h2>故障请求封存</h2>
+            <p class="muted">
+              填入故障请求标记，封存并下载含这段原文的完整日志行。受理时仍保留的各代、当时已写完的行才计入范围；
+              片段上限 <strong>4 MiB</strong>，逐行扫描不会把整代日志读入内存。
+            </p>
+          </div>
+        </div>
+        <form id="seal-form" class="read-bar">
+          <label class="field grow">
+            <span>故障请求标记（按子串匹配原文）</span>
+            <input id="seal-marker" name="marker" required maxlength="500"
+                   placeholder="例如故障请求 ID / trace 标记，如 req-fault-42" autocomplete="off" />
+          </label>
+          <button id="seal-btn" class="btn warn" type="submit">封存并下载</button>
+          <button id="seal-refresh-btn" class="btn secondary" type="button">刷新封存状态</button>
+        </form>
+        <div id="seal-message" class="action-message" aria-live="polite"></div>
+        <div id="seal-status" class="seal-status"></div>
+      </section>
+
       <section class="card span-12">
         <h2>代际状态与保留文件</h2>
         <div class="table-wrap">
@@ -152,6 +175,8 @@
     <script>
       window.__INITIAL_STATE__ = {{ initial_state | tojson }};
       window.__INITIAL_READ__ = {{ initial_read | tojson }};
+      window.__INITIAL_SEAL__ = {{ initial_seal | tojson }};
+      window.__SEAL_MAX_BYTES__ = {{ seal_max_bytes }};
     </script>
     <script src="{{ url_for('static', filename='app.js') }}"></script>
   </body>

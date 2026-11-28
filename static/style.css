@@ -263,6 +263,45 @@ td code { white-space: nowrap; }
   font-size: 12px;
 }
 
+.seal-card .read-bar { margin-top: 12px; }
+.seal-status { margin-top: 14px; }
+.empty-seal {
+  padding: 16px;
+  color: var(--muted);
+  background: #f8fafc;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  margin-top: 12px;
+  font-size: 0.92rem;
+}
+.seal-meta { margin-top: 0; }
+.seal-lines {
+  margin-top: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  max-height: 320px;
+  overflow: auto;
+  background: #0f172a;
+  color: #e2e8f0;
+  font-family: var(--mono);
+  font-size: 13px;
+}
+.seal-line {
+  display: grid;
+  grid-template-columns: 64px 64px 1fr;
+  gap: 10px;
+  padding: 5px 12px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.seal-line:hover { background: rgba(148, 163, 184, 0.1); }
+.seal-line .line-gen { color: #bfdbfe; font-weight: 800; user-select: none; }
+.seal-line .line-no { color: #94a3b8; text-align: right; user-select: none; }
+.seal-line .line-text { min-width: 0; }
+.seal-actions { margin-top: 14px; display: flex; gap: 10px; flex-wrap: wrap; }
+.seal-actions .btn { text-decoration: none; display: inline-flex; align-items: center; }
+
 .toast {
   position: fixed;
   right: 22px;

@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, jsonify, render_template, request, send_file
 
 from log_rotation import (
     DEFAULT_LOG_NAME,
@@ -19,6 +19,7 @@ from log_rotation import (
     NotFoundError,
     ValidationError,
 )
+from sealing import SEAL_MAX_BYTES, SealStore
 
 
 def create_app(log_dir: str | os.PathLike[str] | None = None) -> Flask:
@@ -30,10 +31,15 @@ def create_app(log_dir: str | os.PathLike[str] | None = None) -> Flask:
         or (Path(__file__).resolve().parent / "logs")
     )
     service = LogRotationService(root)
+    seal_store = SealStore(service)
     app.extensions["log_rotation_service"] = service
+    app.extensions["seal_store"] = seal_store
 
     def get_service() -> LogRotationService:
         return service
+
+    def get_seal_store() -> SealStore:
+        return seal_store
 
     def request_data() -> dict[str, Any]:
         data: dict[str, Any] = {}
@@ -157,10 +163,12 @@ def create_app(log_dir: str | os.PathLike[str] | None = None) -> Flask:
         notice = request.args.get("notice")
         initial_state = None
         initial_read = None
+        initial_seal = None
         load_error = None
         try:
             manager = get_service().manager(file_name)
             initial_state = manager.snapshot()
+            initial_seal = get_seal_store().status(file_name)
             if "cursor" in request.args or request.args.get("read") == "1":
                 initial_read = manager.read(
                     request.args.get("cursor"),
@@ -173,6 +181,8 @@ def create_app(log_dir: str | os.PathLike[str] | None = None) -> Flask:
             default_file=file_name,
             initial_state=initial_state,
             initial_read=initial_read,
+            initial_seal=initial_seal,
+            seal_max_bytes=SEAL_MAX_BYTES,
             load_error=load_error or error,
             notice=notice,
             max_lines=MAX_READ_LINES,
@@ -351,6 +361,56 @@ def create_app(log_dir: str | os.PathLike[str] | None = None) -> Flask:
                     "logs": items,
                 }
             )
+
+    # ---------- sealing / evidence preservation ----------
+
+    def do_seal():
+        data = request_data()
+        manager = manager_for(data)
+        marker = pick(data, "marker", "token", "keyword", "needle", "query", "q")
+        return get_seal_store().seal(manager, marker)
+
+    @app.post("/api/seal")
+    @app.post("/seal")
+    @app.post("/api/seals")
+    @app.post("/api/archive")
+    @app.post("/archive")
+    @app.post("/api/logs/seal")
+    def seal_log():
+        result = do_seal()
+        if wants_json_response():
+            return jsonify(result)
+        return form_redirect("index", notice="sealed")
+
+    @app.post("/api/logs/<path:log_name>/seal")
+    def seal_named(log_name: str):
+        data = request_data()
+        data.setdefault("file", log_name)
+        marker = pick(data, "marker", "token", "keyword", "needle", "query", "q")
+        return jsonify(get_seal_store().seal(manager_for(data), marker))
+
+    @app.get("/api/seal/status")
+    @app.get("/seal/status")
+    @app.get("/api/seals/latest")
+    @app.get("/api/logs/seal")
+    def seal_status():
+        data = request_data()
+        return jsonify(get_seal_store().status(pick(data, "file", "name", "log", default=DEFAULT_LOG_NAME)))
+
+    @app.get("/api/seal/download")
+    @app.get("/seal/download")
+    @app.get("/api/seals/download")
+    def seal_download():
+        data = request_data()
+        rel_path = pick(data, "file", "name", "log", default=DEFAULT_LOG_NAME)
+        fragment = get_seal_store().latest_fragment_path(rel_path)
+        download_name = f"seal-{Path(str(rel_path)).name}.txt"
+        return send_file(
+            fragment,
+            mimetype="text/plain; charset=utf-8",
+            as_attachment=True,
+            download_name=download_name,
+        )
 
     return app
 

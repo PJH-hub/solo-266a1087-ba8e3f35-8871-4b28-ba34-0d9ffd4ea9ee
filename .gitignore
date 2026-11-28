@@ -12,6 +12,9 @@ __pycache__/
 logs/*
 !logs/.gitkeep
 
+# Sealed fragments and their metadata live under the log root.
+logs/.seals/
+
 # Local environment
 .env
 .DS_Store
