@@ -1,0 +1,17 @@
+# Git / Python
+.git/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Runtime logs, but keep the mounted directory.
+logs/*
+!logs/.gitkeep
+
+# Local environment
+.env
+.DS_Store

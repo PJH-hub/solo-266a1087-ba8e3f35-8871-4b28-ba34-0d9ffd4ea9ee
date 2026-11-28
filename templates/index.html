@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Flask 日志轮转控制台</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo">LR</div>
+        <div>
+          <h1>日志轮转控制台</h1>
+          <p>新进程立即写新代；旧写端关闭且旧代读完后，读者才跨代。</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <span id="health" class="health">检查中…</span>
+        <button id="refresh-btn" class="btn secondary" type="button">刷新状态</button>
+      </div>
+    </header>
+
+    <main class="layout">
+      {% if load_error %}
+      <div class="banner error span-12" role="alert">{{ load_error }}</div>
+      {% endif %}
+      {% if notice %}
+      <div class="banner success span-12" role="status">操作已完成：{{ notice }}</div>
+      {% endif %}
+
+      <section class="card span-12">
+        <div class="card-title-row">
+          <div>
+            <h2>本地日志文件</h2>
+            <p class="muted">只能操作容器 <code>LOG_DIR</code>（默认 <code>/data/logs</code>）内的文件。</p>
+          </div>
+        </div>
+        <div class="file-bar">
+          <label class="field grow">
+            <span>文件名 / 相对路径</span>
+            <input id="log-name" name="file" value="{{ default_file }}" autocomplete="off" />
+          </label>
+          <button id="load-file-btn" class="btn secondary" type="button">加载/切换文件</button>
+        </div>
+        <div id="state-summary" class="badges" aria-live="polite"></div>
+      </section>
+
+      <section class="card span-5">
+        <h2>写入日志行</h2>
+        <form id="append-form" class="form-grid">
+          <label class="field">
+            <span>代号</span>
+            <input id="codename" name="codename" required maxlength="120" placeholder="例如 aurora、v2、release-42" autocomplete="off" />
+          </label>
+          <label class="field">
+            <span>一行内容（可选）</span>
+            <input id="message" name="message" maxlength="2000" placeholder="留空则只追加代号" autocomplete="off" />
+          </label>
+          <label class="field">
+            <span>写入端</span>
+            <select id="target" name="target">
+              <option value="auto">自动：复用代号写端，否则写当前新文件</option>
+              <option value="current">当前代 / 新写端</option>
+              <option value="old">上一代 / 旧写端补写</option>
+            </select>
+          </label>
+          <button id="append-btn" class="btn primary" type="submit">指定代号追加一行</button>
+          <button id="append-old-btn" class="btn secondary" type="button">选择旧写端并补写一行</button>
+          <p class="hint">代号曾写过哪一代，自动模式就会回到那个仍打开的写端；也可以显式选择旧写端。</p>
+        </form>
+      </section>
+
+      <section class="card span-7">
+        <h2>轮转与旧写端</h2>
+        <div class="action-grid">
+          <div class="action-box">
+            <h3>① 切换新代际</h3>
+            <p>当前文件改名为上一代 <code>.1</code>，并立即创建可写的新当前文件。只保留当前和上一代。</p>
+            <button id="rotate-btn" class="btn warn" type="button">轮转本地文件</button>
+          </div>
+          <div class="action-box">
+            <h3>② 旧进程退出后收尾</h3>
+            <p>旧进程补写完成后关闭写入端。关闭后该代拒绝追加；再次轮转不必等待读者。</p>
+            <button id="close-btn" class="btn danger" type="button">关闭旧写端</button>
+          </div>
+        </div>
+        <div id="action-message" class="action-message" aria-live="polite"></div>
+      </section>
+
+      <section class="card span-12 reader-card">
+        <div class="reader-heading">
+          <div>
+            <h2>游标读取</h2>
+            <p class="muted">每次最多读 <strong>100 行</strong>；超过 100 的 limit 会自动截断为 100。</p>
+          </div>
+        </div>
+        <form id="read-form" class="read-bar">
+          <label class="field grow">
+            <span>游标（留空从最早保留文件开头开始）</span>
+            <input id="cursor" name="cursor" placeholder="接口返回的 next_cursor / cursor" autocomplete="off" />
+          </label>
+          <label class="field limit-field">
+            <span>本次行数，最多 100</span>
+            <input id="limit" name="limit" type="number" min="1" max="100" value="20" />
+          </label>
+          <button id="read-btn" class="btn primary" type="submit">凭游标续读</button>
+          <button id="reset-cursor-btn" class="btn secondary" type="button">最早开头</button>
+        </form>
+        <div id="read-meta" class="badges"></div>
+        <div id="read-warning" class="warning" role="alert" hidden></div>
+        <div class="lines-shell">
+          <div class="lines-header">
+            <span>读取结果</span>
+            <span id="line-count" class="muted"></span>
+          </div>
+          <div id="lines" class="lines" aria-live="polite">
+            <div class="empty">尚未读取。设置行数与游标后点击读取按钮。</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card span-12">
+        <h2>代际状态与保留文件</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>代际</th>
+                <th>角色</th>
+                <th>文件</th>
+                <th>写端</th>
+                <th>行数</th>
+                <th>最近代号</th>
+                <th>关闭时间</th>
+              </tr>
+            </thead>
+            <tbody id="generations-body">
+              <tr><td colspan="7" class="muted">加载中…</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="reclaimed-details">
+          <summary>已回收代际</summary>
+          <pre id="reclaimed" class="json-box">[]</pre>
+        </details>
+      </section>
+    </main>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <script>
+      window.__INITIAL_STATE__ = {{ initial_state | tojson }};
+      window.__INITIAL_READ__ = {{ initial_read | tojson }};
+    </script>
+    <script src="{{ url_for('static', filename='app.js') }}"></script>
+  </body>
+</html>

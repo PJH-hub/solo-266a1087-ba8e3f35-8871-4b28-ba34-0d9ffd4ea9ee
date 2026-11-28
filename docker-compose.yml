@@ -1,0 +1,27 @@
+services:
+  log-rotator:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    init: true
+    ports:
+      # Flask's conventional port.
+      - "5000:5000"
+      # Also reachable on the common 8000 host port; both target container 5000.
+      - "8000:5000"
+    environment:
+      LOG_DIR: /data/logs
+      PORT: "5000"
+    volumes:
+      - ./logs:/data/logs
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request,sys; r=urllib.request.urlopen('http://127.0.0.1:5000/healthz', timeout=3); sys.exit(0 if r.status == 200 else 1)"
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
